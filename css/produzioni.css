@@ -26,7 +26,9 @@ main.stanza{flex:1;width:100%;background:var(--fondoStanza);color:var(--testo)}
 .apertura-p h1 em{font-weight:300;color:var(--ten)}
 .apertura-p .glossa{margin:.8rem 0 0;font-style:italic;color:var(--ten);font-size:.98rem}
 /* ---- il libro del menu --------------------------------------------------
-   Tre pagine che si voltano: copertina, All you can see, A la carte. Il
+   Tre pagine che si voltano: copertina, All you can see, Omaggio della
+   casa. (C'e' stata anche una pagina "A la carte" per gli abbonati:
+   tolta il primo dicembre, Ricky non vuole abbonamenti.) Il
    marchio sta sulla copertina, non piu' nell'apertura, se no comparirebbe
    due volte a quattro centimetri di distanza.
 
