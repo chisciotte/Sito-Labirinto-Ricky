@@ -1,8 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Prende i nove inediti del mese dal foglio di Ricky e li scrive in
-raccolta/inediti.json, che il labirinto legge all'apertura della pagina.
+I nove inediti del labirinto: dal foglio di Ricky al sito, ogni notte.
+
+Fa due cose:
+  - mette i nove del MESE IN CORSO in raccolta/inediti.json, che il
+    labirinto legge all'apertura della pagina;
+  - mette i MESI PASSATI nell'Archivio del labirinto, nella pagina Aforismi
+    (aforismi/index.html), fra i segni <!-- LABIRINTO:INIZIO --> e
+    <!-- LABIRINTO:FINE -->.
+Ricky scrive e basta: quando un mese finisce, i suoi nove passano
+nell'archivio da soli. Nessuno li copia a mano e lui non deve pubblicarli
+da nessuna parte.
 
 Come funziona
 -------------
@@ -12,12 +21,16 @@ Come funziona
    scritto qui: sta nel segreto FOGLIO_INEDITI della repository, e il giro
    notturno lo passa a questo programma come variabile d'ambiente FOGLIO.
    Il codice e' pubblico; l'indirizzo del foglio no.
-3. Del foglio si prendono solo le righe del mese in corso. I mesi dopo
-   restano nel foglio: sul sito, dove chiunque puo' leggere il file, non
-   arriva mai un aforisma prima del suo mese.
-4. Si scrive solo se il mese in corso ha tutti e nove gli aforismi. Con
-   meno di nove il file resta com'era: meglio i nove del mese prima che un
-   labirinto con dei buchi.
+3. Il labirinto cambia solo se il mese in corso ha tutti e nove gli
+   aforismi. Con meno di nove restano quelli di prima: meglio i nove del
+   mese scorso che un labirinto con dei buchi.
+4. Nell'archivio entrano i mesi completi gia' passati, dal piu' recente.
+   Mai il mese che il labirinto sta mostrando: quelli si leggono solo li'.
+5. Quello che e' entrato nell'archivio non si perde: resta in
+   raccolta/inediti-archivio.json anche se un giorno sparisce dal foglio.
+   Se invece Ricky corregge un mese passato nel foglio, vale la correzione.
+6. Dal foglio non esce MAI un mese futuro: ne' nei file, ne' nella pagina.
+   Il sito e' pubblico, e un aforisma non deve arrivarci prima del suo mese.
 
 Questo programma non fallisce MAI il giro notturno. Se manca il segreto, se
 Google non risponde, se il foglio e' scritto storto: lo dice nel registro
@@ -28,7 +41,7 @@ Si lancia da solo ogni notte (.github/workflows/raccolta.yml).
 Per provarlo su un file scaricato, senza scrivere niente:
     python3 raccolta/inediti.py --prova foglio.csv
 """
-import csv, io, json, os, re, sys
+import csv, html, io, json, os, re, sys
 from datetime import datetime
 from urllib.request import Request, urlopen
 
@@ -39,7 +52,13 @@ except Exception:                       # pragma: no cover
     ORA_ITALIANA = None
 
 QUI = os.path.dirname(os.path.abspath(__file__))
-USCITA = os.path.join(QUI, 'inediti.json')
+SITO = os.path.dirname(QUI)
+DEL_MESE = os.path.join(QUI, 'inediti.json')
+MEMORIA = os.path.join(QUI, 'inediti-archivio.json')
+PAGINA = os.path.join(SITO, 'aforismi', 'index.html')
+SEGNI = re.compile(r'(<!-- LABIRINTO:INIZIO -->)(.*?)(\n[ \t]*<!-- LABIRINTO:FINE -->)', re.S)
+MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio',
+        'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
 
 
 def scrivi_registro(messaggio):
@@ -80,6 +99,12 @@ def mese_da_cella(testo):
     return None
 
 
+def ordine(mese):
+    """'03/2027' -> (2027, 3): per confrontare e ordinare i mesi."""
+    mm, aa = mese.split('/')
+    return (int(aa), int(mm))
+
+
 def numero_da_cella(testo):
     try:
         n = int(float((testo or '').strip().replace(',', '.')))
@@ -115,6 +140,35 @@ def mese_in_corso():
     return '%02d/%04d' % (adesso.month, adesso.year)
 
 
+def leggi_json(percorso, vuoto):
+    try:
+        with open(percorso, encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return vuoto
+
+
+def come_html(testo):
+    return html.escape(testo, quote=False).replace('\n', '<br>')
+
+
+def blocco_archivio(memoria, mesi_da_mostrare):
+    """L'archivio come sta nella pagina: un cassetto per mese, dal piu'
+       recente, nella stessa forma scritta a mano finora."""
+    pezzi = []
+    for m in mesi_da_mostrare:
+        mm, aa = ordine(m)[1], ordine(m)[0]
+        voci = '\n'.join('            <li><p>%s</p></li>' % come_html(t)
+                         for t in memoria[m])
+        pezzi.append(
+            '        <details class="mese-blocco">\n'
+            '          <summary><span class="mese">%s %d</span>'
+            '<span class="segno" aria-hidden="true">+</span></summary>\n'
+            '          <ul class="detti">\n%s\n          </ul>\n'
+            '        </details>' % (MESI[mm - 1], aa, voci))
+    return ('\n' + '\n'.join(pezzi)) if pezzi else ''
+
+
 def principale(argomenti):
     prova = '--prova' in argomenti
     try:
@@ -132,30 +186,69 @@ def principale(argomenti):
         scrivi_registro('non sono riuscito a leggere il foglio (%s), lascio tutto com\'era' % e)
         return
 
-    pieni = sorted(m for m, v in mesi.items() if len(v) == 9)
+    questo = mese_in_corso()
+    pieni = sorted((m for m, v in mesi.items() if len(v) == 9), key=ordine)
     scrivi_registro('letti %d mesi con almeno un aforisma; completi: %s'
                     % (len(mesi), ', '.join(pieni) or 'nessuno'))
 
-    questo = mese_in_corso()
+    # ---- il labirinto: i nove del mese in corso
+    scritto = leggi_json(DEL_MESE, {})
+    nuovo_mese = None
     del_mese = mesi.get(questo, {})
-    if len(del_mese) < 9:
+    if len(del_mese) == 9:
+        dati = {'mese': questo, 'inediti': [del_mese[n] for n in range(1, 10)]}
+        if dati != scritto:
+            nuovo_mese = json.dumps(dati, ensure_ascii=False, indent=1) + '\n'
+            scritto = dati
+    else:
         mancano = [str(n) for n in range(1, 10) if n not in del_mese]
         scrivi_registro('per %s ce ne sono %d su 9 (mancano i numeri %s): '
-                        'lascio quelli che ci sono gia\'' % (questo, len(del_mese), ', '.join(mancano)))
-        return
+                        'nel labirinto restano quelli che ci sono gia\''
+                        % (questo, len(del_mese), ', '.join(mancano)))
+    nel_labirinto = scritto.get('mese')
 
-    dati = {'mese': questo, 'inediti': [del_mese[n] for n in range(1, 10)]}
-    nuovo = json.dumps(dati, ensure_ascii=False, indent=1) + '\n'
-    vecchio = open(USCITA, encoding='utf-8').read() if os.path.exists(USCITA) else ''
-    if nuovo == vecchio:
-        scrivi_registro('i nove di %s sono gia\' sul sito' % questo)
+    # ---- l'archivio: i mesi completi passati, mai quelli futuri
+    memoria = leggi_json(MEMORIA, {})
+    for m in pieni:
+        if ordine(m) < ordine(questo):
+            memoria[m] = [mesi[m][n] for n in range(1, 10)]
+    memoria = {m: v for m, v in memoria.items() if ordine(m) < ordine(questo)}
+    da_mostrare = sorted((m for m in memoria if m != nel_labirinto),
+                         key=ordine, reverse=True)
+    nuova_memoria = json.dumps(dict(sorted(memoria.items(), key=lambda kv: ordine(kv[0]))),
+                               ensure_ascii=False, indent=1) + '\n'
+    vecchia_memoria = open(MEMORIA, encoding='utf-8').read() if os.path.exists(MEMORIA) else ''
+
+    pagina_vecchia = open(PAGINA, encoding='utf-8').read() if os.path.exists(PAGINA) else ''
+    pagina_nuova = pagina_vecchia
+    if SEGNI.search(pagina_vecchia):
+        blocco = blocco_archivio(memoria, da_mostrare)
+        pagina_nuova = SEGNI.sub(lambda m: m.group(1) + blocco + m.group(3),
+                                 pagina_vecchia, count=1)
+    else:
+        scrivi_registro('nella pagina Aforismi non trovo i segni LABIRINTO: '
+                        'l\'archivio non lo tocco')
+
+    # ---- scrittura
+    cambi = []
+    if nuovo_mese:
+        cambi.append((DEL_MESE, nuovo_mese, 'scritti nel labirinto i nove di %s' % questo))
+    if nuova_memoria != vecchia_memoria and (memoria or vecchia_memoria):
+        cambi.append((MEMORIA, nuova_memoria, 'memoria dell\'archivio aggiornata'))
+    if pagina_nuova != pagina_vecchia:
+        cambi.append((PAGINA, pagina_nuova, 'archivio nella pagina Aforismi: %s'
+                       % (', '.join(da_mostrare) or 'vuoto')))
+    if not cambi:
+        scrivi_registro('niente da cambiare (nel labirinto: %s; in archivio: %s)'
+                        % (nel_labirinto or 'la riserva', ', '.join(da_mostrare) or 'nessun mese'))
         return
-    if prova:
-        scrivi_registro('PROVA, non scrivo niente. Scriverei:\n' + nuovo)
-        return
-    with open(USCITA, 'w', encoding='utf-8') as f:
-        f.write(nuovo)
-    scrivi_registro('scritti i nove di %s' % questo)
+    for percorso, contenuto, frase in cambi:
+        if prova:
+            scrivi_registro('PROVA, non scrivo. ' + frase)
+            continue
+        with open(percorso, 'w', encoding='utf-8') as f:
+            f.write(contenuto)
+        scrivi_registro(frase)
 
 
 if __name__ == '__main__':
