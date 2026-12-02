@@ -13,12 +13,33 @@
   /* I NOVE INEDITI – uno per simbolo, nell'ordine di BESTIARIO.
      0 occhio · 1 orecchio · 2 bocca · 3 vortice · 4 nota
      5 panda · 6 divano · 7 piramide · 8 onde
-     Ogni mese Ricky ne scrive nove nuovi e si sostituiscono qui dentro;
-     i precedenti passano nella raccolta della sezione Aforismi. */
+     Ricky li scrive ogni mese nel suo foglio online; ogni notte
+     raccolta/inediti.py prende quelli del mese e li mette in
+     raccolta/inediti.json, che si legge qui sotto. Quelli scritti qui sono
+     solo la riserva: restano se il file non c'e' o arriva storto. */
   var INEDITI=[
     "Aforisma 1","Aforisma 2","Aforisma 3","Aforisma 4","Aforisma 5",
     "Aforisma 6","Aforisma 7","Aforisma 8","Aforisma 9"
   ];
+  /* Il testo viene dal foglio, non dal codice: lo tratto come testo e non
+     come HTML (un "<" scritto da Ricky resta un "<"), e i suoi a capo
+     diventano a capo. Si sostituisce solo se arrivano nove aforismi veri. */
+  function comeTesto(s){
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')
+                    .replace(/>/g,'&gt;').replace(/\n/g,'<br>');
+  }
+  if(window.fetch){
+    fetch('raccolta/inediti.json',{cache:'no-cache'})
+      .then(function(r){return r.ok?r.json():null;})
+      .then(function(d){
+        if(!d||!d.inediti||d.inediti.length!==9) return;
+        for(var i=0;i<9;i++){
+          if(typeof d.inediti[i]!=='string'||!d.inediti[i].trim()) return;
+        }
+        for(var j=0;j<9;j++) INEDITI[j]=comeTesto(d.inediti[j].trim());
+      })
+      .catch(function(){});
+  }
   var trovati={};
 
   var elTesto=document.getElementById('testo');

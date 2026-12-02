@@ -32,10 +32,17 @@ jobs:
       #     YT_CHIAVE: ${{ secrets.YT_CHIAVE }}
       # - name: Aforismi e poesie dal blog
       #   run: python3 raccolta/blog.py
-      # - name: I nove inediti dal foglio di Ricky
-      #   run: python3 raccolta/inediti.py
-      #   env:
-      #     FOGLIO: ${{ secrets.FOGLIO_INEDITI }}
+
+      # I nove inediti del mese, dal foglio online di Ricky. L'indirizzo del
+      # foglio sta nel segreto FOGLIO_INEDITI, mai scritto qui. Il programma
+      # non fallisce mai (se qualcosa non va lo scrive nel registro ed esce);
+      # continue-on-error e' la cintura sopra le bretelle: un suo guaio non
+      # deve impedire di salvare gli articoli.
+      - name: I nove inediti dal foglio di Ricky
+        run: python3 raccolta/inediti.py
+        continue-on-error: true
+        env:
+          FOGLIO: ${{ secrets.FOGLIO_INEDITI }}
 
       - name: Salva le novita'
         run: |
